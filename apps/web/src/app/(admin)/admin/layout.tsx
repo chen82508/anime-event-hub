@@ -1,5 +1,5 @@
-import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
+import { AdminTabs } from './admin-tabs';
 import './admin.css';
 
 export const metadata = { title: '審核後台｜Anime Event Hub TW' };
@@ -11,11 +11,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     <div className="admin">
       <header className="admin-header">
         <strong>Anime Event Hub TW 審核後台</strong>
-        <nav>
-          <Link href="/admin">待審列表</Link>
-          <Link href="/admin?status=published">已發布</Link>
-          <Link href="/admin/dictionaries">字典快捷操作</Link>
-        </nav>
+        <Suspense fallback={<nav className="admin-tabs" aria-label="後台頁籤" />}>
+          <AdminTabs />
+        </Suspense>
       </header>
       <main className="admin-main">{children}</main>
     </div>

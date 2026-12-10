@@ -104,6 +104,7 @@ core ← db   ← apps/*（db 只給 apps 與 pipeline 編排層用）
 - **線上活動（C6）**：海外地名優先於線上判定；只有 `ONLINE_TRUSTED_SOURCES`（kktix、cwt、ff）的線上活動可自動發布，其它來源 → `outside_taiwan` 待審並附說明。
 - **robots.txt 快取**：24 小時（取得失敗 1 小時）後重讀，排程程序不必重啟就會套用網站的新規則。
 - **KKTIX 規模門檻**：場館不在字典時，票價達 `KKTIX_MIN_PRICE_MAX` 或命中作品/聲優/歌手標籤（`KKTIX_TAG_PASSES`）才算達門檻。
+- **後台導覽與列表**：頁籤（待審／已發布／字典）在 `admin-tabs.tsx`（依網址判定目前頁籤）。列表狀態全在 URL，由 `lib/admin-list.ts` 純函式解析（預設值不寫入網址）：預設依 `#` 遞增、每頁 10 筆（可選 10/20/50/100），`#`／開始欄可點擊排序；頁碼超出範圍導到最後一頁。
 - **後台編輯**：讓已發布活動不再符合發布條件時，自動退回待審並補上原因（不會撞 DB CHECK）。
 - **前台**（`apps/web/src/app/(public)`，Phase 2）：查詢在 `@aeh/db` 的 `repositories/public-event.ts`，只回傳 `published`（月曆可含 `ended`），不回傳審核原因／`parsed`。篩選狀態全部放在 URL（`lib/public/filters.ts` 純函式解析，無效值忽略）；群組內 OR、群組間 AND。「已開賣」只依 `sale_start_at` 判定，未提供者不猜測。詳情頁必附主要來源連結（C8）。`loading.tsx` 只放在 `(discovery)` 群組：放在詳情頁上層會讓 `notFound()` 回 200。CSS 以 `--s-` 變數、`.site` 範圍隔離 admin 樣式。
 - **測試覆蓋率**：`pnpm coverage`（normalize / tagger / dedup / notify，門檻 80%）。前台 HTTP 煙霧測試：`E2E_BASE_URL=http://localhost:3000 pnpm --filter @aeh/web test:e2e`。
