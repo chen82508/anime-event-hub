@@ -221,9 +221,15 @@ export interface ReviewListFilter {
   sourceId?: SourceId;
   /** 標題關鍵字（原文或正規化標題） */
   q?: string;
+  /** 排序欄位：`id`（預設，即列表的 #）或 `start`（開始時間，未定者排最後） */
+  sort?: ReviewListSort;
+  /** 排序方向，預設 `asc` */
+  dir?: 'asc' | 'desc';
   limit?: number;
   offset?: number;
 }
+
+export type ReviewListSort = 'id' | 'start';
 
 export async function listEventsForReview(db: DbOrTx, f: ReviewListFilter) {
   const conds: (SQL | undefined)[] = [
@@ -260,7 +266,7 @@ export async function listEventsForReview(db: DbOrTx, f: ReviewListFilter) {
       .from(event)
       .leftJoin(venue, eq(venue.id, event.venueId))
       .where(where)
-      .orderBy(asc(sql`${event.startAt} is null`), asc(event.startAt), asc(event.id))
+      .orderBy(...reviewListOrder(f.sort ?? 'id', f.dir ?? 'asc'))
       .limit(f.limit ?? 50)
       .offset(f.offset ?? 0),
     db
@@ -269,6 +275,15 @@ export async function listEventsForReview(db: DbOrTx, f: ReviewListFilter) {
       .where(where),
   ]);
   return { rows, total: count?.n ?? 0 };
+}
+
+function reviewListOrder(sort: ReviewListSort, dir: 'asc' | 'desc'): SQL[] {
+  const by = dir === 'desc' ? desc : asc;
+  if (sort === 'start') {
+    // 開始時間未定者不論方向都排最後；同時間以 # 為次序
+    return [asc(sql`${event.startAt} is null`), by(event.startAt), by(event.id)];
+  }
+  return [by(event.id)];
 }
 
 export async function getEventDetail(db: DbOrTx, id: number) {
