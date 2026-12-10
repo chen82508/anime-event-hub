@@ -5,57 +5,125 @@ import {
   REVIEW_REASONS,
   REVIEW_REASON_LABEL,
   SOURCE_IDS,
-  type EventStatus,
-  type ReviewReason,
-  type SourceId,
 } from '@aeh/core';
 import { listEventsForReview } from '@aeh/db';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import {
+  ADMIN_DEFAULT_PAGE_SIZE,
+  ADMIN_PAGE_SIZES,
+  adminListHref,
+  pageWindow,
+  parseAdminListQuery,
+  sortHref,
+  totalPages,
+  type AdminListQuery,
+  type AdminListSort,
+} from '@/lib/admin-list';
 import { getDb } from '@/lib/db';
 import { formatWhen } from '@/lib/format';
 
-const PAGE_SIZE = 50;
 const truncate = (s: string, n: number) =>
   [...s].length > n ? `${[...s].slice(0, n).join('')}…` : s;
 
 type Search = Record<string, string | string[] | undefined>;
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) || undefined;
+
+function SortHeader({
+  q,
+  sort,
+  children,
+}: {
+  q: AdminListQuery;
+  sort: AdminListSort;
+  children: string;
+}) {
+  const active = q.sort === sort;
+  return (
+    <th aria-sort={active ? (q.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <Link href={sortHref(q, sort)} className={active ? 'sort active' : 'sort'}>
+        {children}
+        <span aria-hidden>{active ? (q.dir === 'asc' ? ' ▲' : ' ▼') : ' ↕'}</span>
+      </Link>
+    </th>
+  );
+}
+
+function Pagination({ q, total }: { q: AdminListQuery; total: number }) {
+  const pages = totalPages(total, q.size);
+  const from = total === 0 ? 0 : (q.page - 1) * q.size + 1;
+  const to = Math.min(total, q.page * q.size);
+  return (
+    <nav className="pager" aria-label="分頁">
+      <span className="muted">
+        第 {from}–{to} 筆，共 {total} 筆
+      </span>
+      <span className="pager-pages">
+        {q.page > 1 ? (
+          <Link href={adminListHref(q, { page: q.page - 1 })} aria-label="上一頁">
+            ‹
+          </Link>
+        ) : (
+          <span className="disabled">‹</span>
+        )}
+        {pageWindow(q.page, pages).map((p, i) =>
+          p === null ? (
+            <span key={`gap-${i}`} className="muted">
+              …
+            </span>
+          ) : p === q.page ? (
+            <span key={p} className="current" aria-current="page">
+              {p}
+            </span>
+          ) : (
+            <Link key={p} href={adminListHref(q, { page: p })}>
+              {p}
+            </Link>
+          ),
+        )}
+        {q.page < pages ? (
+          <Link href={adminListHref(q, { page: q.page + 1 })} aria-label="下一頁">
+            ›
+          </Link>
+        ) : (
+          <span className="disabled">›</span>
+        )}
+      </span>
+      <span className="muted pager-size">
+        每頁
+        {ADMIN_PAGE_SIZES.map((n) =>
+          n === q.size ? (
+            <span key={n} className="current">
+              {n}
+            </span>
+          ) : (
+            <Link key={n} href={adminListHref(q, { size: n, page: 1 })}>
+              {n}
+            </Link>
+          ),
+        )}
+        筆
+      </span>
+    </nav>
+  );
+}
 
 export default async function ReviewListPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const sp = await searchParams;
-  const statusParam = one(sp.status);
-  const status: EventStatus | undefined =
-    statusParam === 'all'
-      ? undefined
-      : EVENT_STATUSES.includes(statusParam as EventStatus)
-        ? (statusParam as EventStatus)
-        : 'pending_review';
-  const reason = REVIEW_REASONS.includes(one(sp.reason) as ReviewReason)
-    ? (one(sp.reason) as ReviewReason)
-    : undefined;
-  const sourceId = SOURCE_IDS.includes(one(sp.source) as SourceId)
-    ? (one(sp.source) as SourceId)
-    : undefined;
-  const q = one(sp.q)?.trim();
-  const page = Math.max(1, Number(one(sp.page) ?? 1) || 1);
+  const q = parseAdminListQuery(await searchParams);
+  const { status, reason, sourceId } = q;
 
   const { rows, total } = await listEventsForReview(getDb(), {
     ...(status ? { status } : {}),
     ...(reason ? { reason } : {}),
     ...(sourceId ? { sourceId } : {}),
-    ...(q ? { q } : {}),
-    limit: PAGE_SIZE,
-    offset: (page - 1) * PAGE_SIZE,
+    ...(q.q ? { q: q.q } : {}),
+    sort: q.sort,
+    dir: q.dir,
+    limit: q.size,
+    offset: (q.page - 1) * q.size,
   });
-  const qs = (p: number) => {
-    const u = new URLSearchParams();
-    u.set('status', status ?? 'all');
-    if (reason) u.set('reason', reason);
-    if (sourceId) u.set('source', sourceId);
-    if (q) u.set('q', q);
-    u.set('page', String(p));
-    return `/admin?${u}`;
-  };
+  // 頁碼超出範圍（例如審核後筆數變少）→ 導到最後一頁
+  const pages = totalPages(total, q.size);
+  if (q.page > pages) redirect(adminListHref(q, { page: pages }));
 
   return (
     <>
@@ -63,7 +131,16 @@ export default async function ReviewListPage({ searchParams }: { searchParams: P
         {status ? EVENT_STATUS_LABEL[status] : '全部活動'}{' '}
         <span className="muted">（{total} 筆）</span>
       </h1>
-      <form className="card filters" method="get">
+      {/* key：切換頁籤／篩選後重設非受控欄位的預設值 */}
+      <form
+        key={adminListHref(q, { page: 1 })}
+        className="card filters"
+        method="get"
+        action="/admin"
+      >
+        {q.sort !== 'id' && <input type="hidden" name="sort" value={q.sort} />}
+        {q.dir !== 'asc' && <input type="hidden" name="dir" value={q.dir} />}
+        {q.size !== ADMIN_DEFAULT_PAGE_SIZE && <input type="hidden" name="size" value={q.size} />}
         <label>
           狀態
           <select name="status" defaultValue={status ?? 'all'}>
@@ -99,7 +176,7 @@ export default async function ReviewListPage({ searchParams }: { searchParams: P
         </label>
         <label>
           標題關鍵字
-          <input name="q" defaultValue={q ?? ''} placeholder="原文或正規化標題" />
+          <input name="q" defaultValue={q.q ?? ''} placeholder="原文或正規化標題" />
         </label>
         <button type="submit" className="primary">
           篩選
@@ -109,10 +186,14 @@ export default async function ReviewListPage({ searchParams }: { searchParams: P
       <table>
         <thead>
           <tr>
-            <th>#</th>
+            <SortHeader q={q} sort="id">
+              #
+            </SortHeader>
             <th>標題（原文）</th>
             <th>類型</th>
-            <th>開始</th>
+            <SortHeader q={q} sort="start">
+              開始
+            </SortHeader>
             <th>場館</th>
             <th>來源</th>
             <th>狀態／審核原因</th>
@@ -160,13 +241,7 @@ export default async function ReviewListPage({ searchParams }: { searchParams: P
           )}
         </tbody>
       </table>
-      <p className="row">
-        {page > 1 && <Link href={qs(page - 1)}>← 上一頁</Link>}
-        <span className="muted">
-          第 {page} 頁／共 {Math.max(1, Math.ceil(total / PAGE_SIZE))} 頁
-        </span>
-        {page * PAGE_SIZE < total && <Link href={qs(page + 1)}>下一頁 →</Link>}
-      </p>
+      <Pagination q={q} total={total} />
     </>
   );
 }
